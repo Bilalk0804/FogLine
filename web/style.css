@@ -4,6 +4,7 @@
   --muted: #9db0c4;
   --accent: #6eb6ff;
   --card: #182230;
+  --line: #2a3b4f;
 }
 
 * {
@@ -22,9 +23,9 @@ body {
 }
 
 main {
-  max-width: 32rem;
+  max-width: 40rem;
   margin: 0 auto;
-  padding: 3rem 1.25rem 4rem;
+  padding: 2.5rem 1.25rem 4rem;
 }
 
 h1 {
@@ -33,17 +34,37 @@ h1 {
   letter-spacing: 0.02em;
 }
 
+h2 {
+  margin: 0 0 1rem;
+  font-size: 1.2rem;
+}
+
+h3 {
+  margin: 1.2rem 0 0.45rem;
+  font-size: 0.95rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
 .tagline {
   color: var(--muted);
-  margin: 0.4rem 0 1.75rem;
+  margin: 0.4rem 0 1.5rem;
+}
+
+.panel {
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  padding: 1.1rem;
+  border: 1px solid var(--line);
+  margin-bottom: 1rem;
+}
+
+.hidden {
+  display: none;
 }
 
 form {
   display: grid;
   gap: 0.85rem;
-  background: color-mix(in srgb, var(--card) 88%, transparent);
-  padding: 1.1rem;
-  border: 1px solid #2a3b4f;
 }
 
 label {
@@ -71,12 +92,54 @@ button {
   cursor: pointer;
 }
 
-pre {
-  margin-top: 1.25rem;
-  padding: 1rem;
-  overflow: auto;
+button.secondary {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  margin-top: 0;
+}
+
+.status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+.metric {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--fg);
+}
+
+.message {
+  margin: 0;
+  padding: 0.75rem;
   background: #101820;
-  border: 1px solid #2a3b4f;
-  font-size: 0.82rem;
-  color: #cfe0f2;
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+}
+
+.hint,
+.muted {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
 }

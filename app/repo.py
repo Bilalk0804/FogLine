@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 from datetime import datetime, timezone
-from typing import Protocol
+from typing import Any, Protocol
 
 import boto3
 from boto3.dynamodb.conditions import Key
@@ -25,6 +25,8 @@ class TripRepository(Protocol):
     def create_trip(self, payload: TripCreate) -> Trip: ...
 
     def get_trip(self, trip_id: str) -> Trip | None: ...
+
+    def update_trip(self, trip_id: str, **fields: Any) -> Trip | None: ...
 
     def list_active_trips(self) -> list[Trip]: ...
 
@@ -60,14 +62,23 @@ class InMemoryTripRepository:
     def get_trip(self, trip_id: str) -> Trip | None:
         return self.trips.get(trip_id)
 
+    def update_trip(self, trip_id: str, **fields: Any) -> Trip | None:
+        trip = self.trips.get(trip_id)
+        if trip is None:
+            return None
+        data = trip.model_dump()
+        data.update(fields)
+        data["updated_at"] = _utcnow()
+        updated = Trip.model_validate(data)
+        self.trips[trip_id] = updated
+        return updated
+
     def list_active_trips(self) -> list[Trip]:
         return [t for t in self.trips.values() if t.status == "active"]
 
     def save_snapshot(self, snapshot: StatusSnapshot) -> StatusSnapshot:
         self.snapshots.setdefault(snapshot.trip_id, []).append(snapshot)
-        trip = self.trips.get(snapshot.trip_id)
-        if trip:
-            self.trips[snapshot.trip_id] = trip.model_copy(update={"updated_at": _utcnow()})
+        self.update_trip(snapshot.trip_id)
         return snapshot
 
     def latest_snapshot(self, trip_id: str) -> StatusSnapshot | None:
@@ -111,8 +122,18 @@ class DynamoTripRepository:
         item = resp.get("Item")
         return Trip.model_validate(item) if item else None
 
+    def update_trip(self, trip_id: str, **fields: Any) -> Trip | None:
+        trip = self.get_trip(trip_id)
+        if trip is None:
+            return None
+        data = trip.model_dump(mode="json")
+        data.update(fields)
+        data["updated_at"] = _utcnow().isoformat()
+        updated = Trip.model_validate(data)
+        self.trips_table.put_item(Item=updated.model_dump(mode="json"))
+        return updated
+
     def list_active_trips(self) -> list[Trip]:
-        # Hackathon-sized: scan + filter. Replace with GSI if volume grows.
         resp = self.trips_table.scan(
             FilterExpression="#s = :active",
             ExpressionAttributeNames={"#s": "status"},
@@ -123,11 +144,7 @@ class DynamoTripRepository:
     def save_snapshot(self, snapshot: StatusSnapshot) -> StatusSnapshot:
         item = snapshot.model_dump(mode="json")
         self.snapshots_table.put_item(Item=item)
-        self.trips_table.update_item(
-            Key={"trip_id": snapshot.trip_id},
-            UpdateExpression="SET updated_at = :u",
-            ExpressionAttributeValues={":u": _utcnow().isoformat()},
-        )
+        self.update_trip(snapshot.trip_id)
         return snapshot
 
     def latest_snapshot(self, trip_id: str) -> StatusSnapshot | None:

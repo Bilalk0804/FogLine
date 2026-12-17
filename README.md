@@ -1,17 +1,18 @@
 # FogLine
 
-Fog-aware train ETAs for North Indian winter journeys. Built for **AWS Winter Hacks** (Stage 1 scaffold).
+Fog-aware train ETAs for North Indian winter journeys. Built for **AWS Winter Hacks**.
 
-Traveller registers a trip → FogLine polls live train status + route visibility → stores snapshots with per-station visibility and `estimated_delay_min` → (Stage 2) agent advises leave time and notifies family.
+Traveller registers a trip → FogLine polls train status + route visibility → Strands/Bedrock agent (with rule-based fallback) advises leave time → family gets an SNS **email** when the ETA jumps by 30+ minutes (or on the first estimate).
 
 ## Stack
 
-- Python 3.12, FastAPI + Mangum on Lambda, EventBridge poller
-- DynamoDB (or in-memory locally), SNS topic (wired for Stage 2)
+- Python 3.12, FastAPI + Mangum on Lambda, EventBridge poller (15 min)
+- Strands Agents + Amazon Bedrock (`BEDROCK_MODEL_ID`, region **ap-south-1**)
+- DynamoDB (or in-memory locally), SNS email topic
 - Open-Meteo visibility, mock train status (`MOCK_SCENARIO`)
 - AWS SAM (`template.yaml`), static `web/` page
 
-Region: **ap-south-1**
+**Region:** `ap-south-1` — Bedrock models including `amazon.nova-lite-v1:0` are available there (default). No region change needed.
 
 ## Quick start (local)
 
@@ -20,47 +21,39 @@ cd ~/fogline
 python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env
-# edit .env if needed — defaults use in-memory store + mock train
+cp -n .env.example .env
+```
+
+Recommended local `.env`:
+
+```bash
+USE_LOCAL_STORE=1
+MOCK_SCENARIO=worsening
+FOGLINE_DISABLE_BEDROCK=1   # set 0 to call real Bedrock with your IAM user
+BEDROCK_MODEL_ID=amazon.nova-lite-v1:0
+AWS_REGION=ap-south-1
 ```
 
 Run the API:
 
 ```bash
 source .venv/bin/activate
-export USE_LOCAL_STORE=1
-export MOCK_SCENARIO=worsening   # on_time | heavy_fog | worsening
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Try it:
+Open `web/index.html` (or any static server). API base URL is in `web/config.js`.
+
+Demo flow:
+
+1. Submit the trip form (family email is “subscribed”; without `SNS_TOPIC_ARN` this is logged only).
+2. Click **Run poll now** (calls `POST /dev/poll`, local-only when `USE_LOCAL_STORE=1`).
+3. Status view shows delay, per-station visibility, leave-by time, last family message.
+4. With `MOCK_SCENARIO=worsening`, each poll increases delay; family notify fires on first poll and again when ETA moves by ≥30 min.
 
 ```bash
 curl -s http://127.0.0.1:8000/health | jq
-
-curl -s -X POST http://127.0.0.1:8000/trips \
-  -H 'content-type: application/json' \
-  -d '{
-    "train_number": "12301",
-    "journey_date": "2026-12-20",
-    "boarding_station": "NDLS",
-    "destination_station": "PNBE",
-    "family_contact": {"name": "Amina", "email": "amina@example.com"}
-  }' | jq
-```
-
-Run one poller cycle against the **same** uvicorn process (recommended for demos):
-
-```bash
-# after POST /trips ...
 curl -s -X POST http://127.0.0.1:8000/dev/poll | jq
-curl -s http://127.0.0.1:8000/trips/<trip_id> | jq
-# call /dev/poll again with MOCK_SCENARIO=worsening to watch delay climb
 ```
-
-`/dev/poll` is only enabled when `USE_LOCAL_STORE=1`.
-
-Open `web/index.html` in a browser (or any static server). It posts to `http://127.0.0.1:8000` by default.
 
 ## Tests
 
@@ -69,25 +62,42 @@ source .venv/bin/activate
 pytest -q
 ```
 
-## SAM (build / local invoke — no deploy from CI agent)
+Agent calls are mocked / Bedrock disabled in tests via `FOGLINE_DISABLE_BEDROCK=1`.
 
-Do **not** run `sam deploy` until you are ready (costs + permissions).
+## SAM (build / local — do not deploy from CI)
 
 ```bash
 sam build
-
-# Invoke poller once with a sample EventBridge event
 sam local invoke PollerFunction -e events/schedule.json
-
-# Local API (needs Docker)
 sam local start-api
 ```
 
-Guided deploy when you choose:
+When you are ready:
 
 ```bash
 sam deploy --guided --region ap-south-1
 ```
+
+After deploy: set `web/config.js` to the stack `HttpApiUrl`, and have the family **confirm the SNS subscription email** before alerts arrive.
+
+## Agent tools
+
+| Tool | Role |
+|------|------|
+| `get_train_status` | Live/mock delay |
+| `get_visibility` | Open-Meteo along corridor |
+| `notify_family` | SNS email publish |
+
+Structured output (`AgentDecision`): `estimated_delay_min`, `leave_for_station_at`, `confidence`, `should_notify`, `message_to_family`, `message_to_traveller`.
+
+If Bedrock fails, the poller uses the rule-based estimator and continues.
+
+## Notifications
+
+- **Email via SNS only** (India SMS needs DLT — skipped).
+- On `POST /trips`, FogLine calls `sns:Subscribe` for the family email.
+- Recipients must confirm the AWS “Subscription Confirmation” email.
+- Poller notifies on first estimate or when `estimated_delay_min` shifts by **30+** vs `last_notified_eta`.
 
 ## Demo scenarios
 
@@ -95,15 +105,6 @@ sam deploy --guided --region ap-south-1
 |-----------------|------------|
 | `on_time` | Delay 0 |
 | `heavy_fog` | ~95 min delay |
-| `worsening` | Delay grows with each poll (`poll_index`) for video demos |
+| `worsening` | Delay grows with each poll |
 
-Stations with coordinates live in `providers/stations.json` (NDLS, CNB, LKO, ALD/PRYJ, PNBE, ASR, and corridor stops).
-
-## Stage 2 (next)
-
-- Strands Agents SDK + Bedrock model
-- Tools: `get_train_status`, `get_visibility`, `notify_family`
-- Poller agent hook (TODO in `poller/handler.py`)
-- Meaningful ETA-change → SNS SMS/email
-- Richer leave-for-station UX in `web/`
-- Confirm Bedrock model availability in `ap-south-1` (switch region only if needed)
+Stations: `providers/stations.json` (NDLS, CNB, LKO, ALD/PRYJ, PNBE, ASR, corridor stops).

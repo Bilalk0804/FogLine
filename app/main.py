@@ -2,21 +2,31 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from mangum import Mangum
 
 from app.models import Trip, TripCreate, TripWithStatus
+from app.notifications import subscribe_family_email
 from app.repo import get_repository
 from providers.stations import get_station
 
-# Load .env for local dev (no-op / missing file is fine)
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-app = FastAPI(title="FogLine", version="0.1.0")
+logger = logging.getLogger(__name__)
+
+app = FastAPI(title="FogLine", version="0.2.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")
@@ -24,14 +34,15 @@ def health() -> dict:
     return {
         "status": "ok",
         "service": "fogline",
+        "version": "0.2.0",
         "use_local_store": os.getenv("USE_LOCAL_STORE", "1"),
         "mock_scenario": os.getenv("MOCK_SCENARIO", "on_time"),
+        "bedrock_model_id": os.getenv("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0"),
     }
 
 
 @app.post("/trips", response_model=Trip, status_code=201)
 def create_trip(payload: TripCreate) -> Trip:
-    # Validate station codes early so Open-Meteo has coordinates later
     try:
         get_station(payload.boarding_station)
         get_station(payload.destination_station)
@@ -39,7 +50,28 @@ def create_trip(payload: TripCreate) -> Trip:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     repo = get_repository()
-    return repo.create_trip(payload)
+    trip = repo.create_trip(payload)
+
+    note = None
+    if payload.family_contact.email:
+        try:
+            sub = subscribe_family_email(str(payload.family_contact.email))
+            note = sub.get("note")
+        except Exception as exc:  # noqa: BLE001 — don't fail trip create
+            logger.exception("SNS subscribe failed")
+            note = (
+                f"SNS subscribe failed ({exc}). "
+                "Family must confirm the AWS subscription email once SNS is configured."
+            )
+    else:
+        note = "No family email — SNS email alerts skipped (SMS/DLT not supported)."
+
+    if note:
+        updated = repo.update_trip(trip.trip_id, sns_subscribe_note=note)
+        if updated:
+            trip = updated
+
+    return trip
 
 
 @app.get("/trips/{trip_id}", response_model=TripWithStatus)
@@ -56,14 +88,16 @@ def get_trip(trip_id: str) -> TripWithStatus:
 def dev_poll() -> dict:
     """
     Same-process poller for local demos (shares in-memory store with uvicorn).
-    Disabled unless USE_LOCAL_STORE is enabled.
+    Disabled unless USE_LOCAL_STORE=1.
     """
     if os.getenv("USE_LOCAL_STORE", "1").strip() not in {"1", "true", "True", "yes"}:
-        raise HTTPException(status_code=403, detail="dev poll only when USE_LOCAL_STORE=1")
+        raise HTTPException(
+            status_code=403,
+            detail="dev poll is local-only (requires USE_LOCAL_STORE=1)",
+        )
     from poller.handler import process_active_trips
 
     return process_active_trips()
 
 
-# AWS Lambda entrypoint (API Gateway HTTP API)
 handler = Mangum(app)

@@ -1,14 +1,14 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: FogLine — fog-aware train ETA assistant (Stage 1)
+Description: FogLine — fog-aware train ETA assistant (Stage 2)
 
 Globals:
   Function:
     Runtime: python3.12
     Architectures:
       - x86_64
-    Timeout: 60
-    MemorySize: 512
+    Timeout: 120
+    MemorySize: 1024
     Environment:
       Variables:
         USE_LOCAL_STORE: "0"
@@ -19,6 +19,7 @@ Globals:
         TRAIN_PROVIDER: mock
         MOCK_SCENARIO: worsening
         OPEN_METEO_BASE_URL: https://api.open-meteo.com/v1/forecast
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
 
 Parameters:
   TrainApiKey:
@@ -26,6 +27,10 @@ Parameters:
     Default: ""
     NoEcho: true
     Description: Optional third-party train API key (unused while TRAIN_PROVIDER=mock)
+  BedrockModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: Bedrock foundation model id in ap-south-1 (Nova Lite available)
 
 Resources:
   HttpApi:
@@ -70,8 +75,20 @@ Resources:
             TableName: !Ref TripsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref SnapshotsTable
-        - SNSPublishMessagePolicy:
-            TopicName: !GetAtt AlertsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sns:Publish
+                - sns:Subscribe
+                - sns:ListSubscriptionsByTopic
+              Resource: !Ref AlertsTopic
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource:
+                - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}"
 
   PollerFunction:
     Type: AWS::Serverless::Function
@@ -79,7 +96,8 @@ Resources:
       FunctionName: !Sub "${AWS::StackName}-poller"
       CodeUri: .
       Handler: poller.handler.handler
-      Description: Poll train status + visibility every 15 minutes
+      Description: Poll train + visibility, run Bedrock agent, notify on ETA shifts
+      Timeout: 180
       Environment:
         Variables:
           TRAIN_API_KEY: !Ref TrainApiKey
@@ -95,8 +113,20 @@ Resources:
             TableName: !Ref TripsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref SnapshotsTable
-        - SNSPublishMessagePolicy:
-            TopicName: !GetAtt AlertsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sns:Publish
+                - sns:Subscribe
+                - sns:ListSubscriptionsByTopic
+              Resource: !Ref AlertsTopic
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource:
+                - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}"
 
   TripsTable:
     Type: AWS::DynamoDB::Table
@@ -148,3 +178,5 @@ Outputs:
     Value: !Ref SnapshotsTable
   AlertsTopicArn:
     Value: !Ref AlertsTopic
+  BedrockModelId:
+    Value: !Ref BedrockModelId

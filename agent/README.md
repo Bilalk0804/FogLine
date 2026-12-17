@@ -1,9 +1,15 @@
 # Agent (Stage 2)
 
-Wire a Strands agent with an Amazon Bedrock model and tools:
+Strands Agents SDK + Amazon Bedrock (`BEDROCK_MODEL_ID`, region `ap-south-1`).
 
-1. `get_train_status` — wrap `providers.train_status`
-2. `get_visibility` — wrap `providers.visibility`
-3. `notify_family` — publish to SNS when ETA changes meaningfully
+## Tools
 
-The poller will call the agent after each snapshot (see TODO in `poller/handler.py`).
+- `get_train_status` — `providers.train_status`
+- `get_visibility` — Open-Meteo along the corridor
+- `notify_family` — SNS email publish
+
+## Entry point
+
+`agent.runner.run_trip_agent(trip, latest, history) -> (AgentDecision, source)`
+
+`source` is `bedrock` or `fallback`. Failures never raise out of the poller.

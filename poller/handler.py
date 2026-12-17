@@ -1,9 +1,8 @@
 """
 Scheduled poller Lambda — every 15 minutes via EventBridge.
 
-Stage 1: load active trips → train status + visibility → save snapshot.
-Stage 2 TODO: hand snapshot history to the Strands agent for leave-time /
-family ETA notifications.
+Loads active trips → providers → snapshot → Strands/Bedrock agent (fallback safe)
+→ notify family only on first estimate or 30+ min ETA shift.
 """
 
 from __future__ import annotations
@@ -17,7 +16,9 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from agent.runner import decision_to_trip_updates, run_trip_agent
 from app.models import StationVisibilityReading, StatusSnapshot
+from app.notifications import publish_family_alert
 from app.repo import get_repository
 from providers.train_status import estimate_delay_minutes, get_train_status_provider
 from providers.visibility import get_visibility_provider
@@ -27,9 +28,18 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
+NOTIFY_SHIFT_MIN = 30
+
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _should_notify(last_notified_eta: int | None, new_eta: int) -> bool:
+    """First estimate, or ETA shifted by 30+ minutes since last family notify."""
+    if last_notified_eta is None:
+        return True
+    return abs(new_eta - last_notified_eta) >= NOTIFY_SHIFT_MIN
 
 
 def process_active_trips() -> dict[str, Any]:
@@ -82,37 +92,62 @@ def process_active_trips() -> dict[str, Any]:
         )
         repo.save_snapshot(snapshot)
 
-        # ------------------------------------------------------------------
-        # TODO(Stage 2): Agent hook
-        # history = repo.list_snapshots(trip.trip_id)
-        # agent.run(
-        #     trip=trip,
-        #     latest=snapshot,
-        #     history=history,
-        #     tools=[get_train_status, get_visibility, notify_family],
-        # )
-        # ------------------------------------------------------------------
+        history = repo.list_snapshots(trip.trip_id)
+        decision, source = run_trip_agent(trip, snapshot, history)
+
+        # Prefer agent estimate on the stored snapshot fields for the UI
+        snapshot = snapshot.model_copy(
+            update={
+                "estimated_delay_min": decision.estimated_delay_min,
+                "agent_source": source,
+            }
+        )
+        # Re-save enriched snapshot (same id — overwrite in Dynamo; append duplicate in memory is ok for hackathon)
+        # For in-memory, replace last snapshot instead of duplicating
+        snaps = repo.list_snapshots(trip.trip_id)
+        if snaps and hasattr(repo, "snapshots"):
+            repo.snapshots[trip.trip_id][-1] = snapshot  # type: ignore[attr-defined]
+        else:
+            repo.save_snapshot(snapshot)
+
+        updates = decision_to_trip_updates(decision)
+        notified = False
+        if _should_notify(trip.last_notified_eta, decision.estimated_delay_min):
+            publish_family_alert(
+                subject=f"FogLine ETA — train {trip.train_number}",
+                message=f"Trip {trip.trip_id}\n\n{decision.message_to_family}",
+            )
+            updates["last_notified_eta"] = decision.estimated_delay_min
+            updates["last_message_to_family"] = decision.message_to_family
+            notified = True
+
+        repo.update_trip(trip.trip_id, **updates)
 
         results.append(
             {
                 "trip_id": trip.trip_id,
                 "poll_index": poll_index,
                 "train_delay_min": train.delay_min,
-                "estimated_delay_min": estimated,
+                "estimated_delay_min": decision.estimated_delay_min,
+                "agent_source": source,
+                "notified": notified,
+                "leave_for_station_at": decision.leave_for_station_at,
                 "scenario": train.scenario,
             }
         )
         logger.info(
-            "snapshot trip=%s poll=%s delay=%s estimated=%s",
+            "snapshot trip=%s poll=%s delay=%s estimated=%s source=%s notified=%s",
             trip.trip_id,
             poll_index,
             train.delay_min,
-            estimated,
+            decision.estimated_delay_min,
+            source,
+            notified,
         )
 
     try:
         visibility_provider.close()
-    except Exception:  # noqa: BLE001 — best-effort cleanup
+    except Exception:  # noqa: BLE001
         pass
 
     return {

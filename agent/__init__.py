@@ -1,10 +1,6 @@
-"""
-Stage 2 placeholder — Strands Agents SDK + Bedrock.
+"""FogLine agent — Strands + Bedrock with rule-based fallback."""
 
-Planned tools:
-  - get_train_status
-  - get_visibility
-  - notify_family (SNS)
+from agent.decision import AgentDecision
+from agent.runner import run_trip_agent
 
-Do not import Bedrock/Strands here until Stage 2.
-"""
+__all__ = ["AgentDecision", "run_trip_agent"]

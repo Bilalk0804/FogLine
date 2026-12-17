@@ -8,37 +8,77 @@
   </head>
   <body>
     <main>
-      <h1>FogLine</h1>
-      <p class="tagline">Fog-aware train ETAs for winter journeys home.</p>
-      <form id="trip-form">
-        <label>
-          Train number
-          <input name="train_number" value="12301" required />
-        </label>
-        <label>
-          Journey date
-          <input name="journey_date" type="date" required />
-        </label>
-        <label>
-          Boarding
-          <input name="boarding_station" value="NDLS" required />
-        </label>
-        <label>
-          Destination
-          <input name="destination_station" value="PNBE" required />
-        </label>
-        <label>
-          Family name
-          <input name="family_name" value="Amina" required />
-        </label>
-        <label>
-          Family email
-          <input name="family_email" type="email" value="family@example.com" />
-        </label>
-        <button type="submit">Register trip</button>
-      </form>
-      <pre id="out">Register a trip to see the API response.</pre>
+      <header>
+        <h1>FogLine</h1>
+        <p class="tagline">Fog-aware train ETAs for winter journeys home.</p>
+      </header>
+
+      <section class="panel" id="form-panel">
+        <h2>Register trip</h2>
+        <form id="trip-form">
+          <label>
+            Train number
+            <input name="train_number" value="12301" required />
+          </label>
+          <label>
+            Journey date
+            <input name="journey_date" type="date" required />
+          </label>
+          <label>
+            Boarding
+            <input name="boarding_station" value="NDLS" required />
+          </label>
+          <label>
+            Destination
+            <input name="destination_station" value="PNBE" required />
+          </label>
+          <label>
+            Family name
+            <input name="family_name" value="Amina" required />
+          </label>
+          <label>
+            Family email
+            <input name="family_email" type="email" value="family@example.com" required />
+          </label>
+          <button type="submit">Register trip</button>
+        </form>
+        <p class="hint">
+          Family email is subscribed to SNS for alerts — they must confirm the AWS
+          subscription email before messages arrive. SMS is not used (India DLT).
+        </p>
+      </section>
+
+      <section class="panel hidden" id="status-panel">
+        <div class="status-head">
+          <h2>Trip status</h2>
+          <button type="button" id="poll-now" class="secondary">Run poll now</button>
+        </div>
+        <p id="trip-meta" class="muted"></p>
+        <div class="grid">
+          <div>
+            <h3>Delay</h3>
+            <p id="delay" class="metric">—</p>
+          </div>
+          <div>
+            <h3>Leave by</h3>
+            <p id="leave-by" class="metric">—</p>
+          </div>
+          <div>
+            <h3>Confidence</h3>
+            <p id="confidence" class="metric">—</p>
+          </div>
+        </div>
+        <h3>Visibility along route</h3>
+        <ul id="visibility-list"></ul>
+        <h3>Last message to family</h3>
+        <p id="family-msg" class="message">—</p>
+        <h3>Guidance for you</h3>
+        <p id="traveller-msg" class="message">—</p>
+        <p id="sns-note" class="hint"></p>
+        <p id="poll-hint" class="muted">Auto-refresh every 30s · trip id stored in this browser</p>
+      </section>
     </main>
+    <script src="config.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

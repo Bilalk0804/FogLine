@@ -6,6 +6,7 @@ import pytest
 os.environ["USE_LOCAL_STORE"] = "1"
 os.environ["TRAIN_PROVIDER"] = "mock"
 os.environ.setdefault("MOCK_SCENARIO", "on_time")
+os.environ["FOGLINE_DISABLE_BEDROCK"] = "1"
 
 
 @pytest.fixture(autouse=True)

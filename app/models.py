@@ -49,6 +49,14 @@ class Trip(TripCreate):
     status: Literal["active", "completed", "cancelled"] = "active"
     created_at: datetime
     updated_at: datetime
+    # Stage 2 — agent / notification state
+    last_notified_eta: int | None = None
+    last_message_to_family: str | None = None
+    last_message_to_traveller: str | None = None
+    leave_for_station_at: str | None = None
+    agent_confidence: float | None = None
+    last_estimated_delay_min: int | None = None
+    sns_subscribe_note: str | None = None
 
 
 class StationVisibilityReading(BaseModel):
@@ -72,6 +80,7 @@ class StatusSnapshot(BaseModel):
     visibility_by_station: list[StationVisibilityReading] = Field(default_factory=list)
     scenario: str | None = None
     poll_index: int = 0
+    agent_source: str | None = None  # bedrock | fallback
 
 
 class TripWithStatus(BaseModel):
