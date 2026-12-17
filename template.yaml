@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: FogLine — fog-aware train ETA assistant (Stage 1)
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures:
+      - x86_64
+    Timeout: 60
+    MemorySize: 512
+    Environment:
+      Variables:
+        USE_LOCAL_STORE: "0"
+        AWS_REGION: !Ref AWS::Region
+        TRIPS_TABLE: !Ref TripsTable
+        SNAPSHOTS_TABLE: !Ref SnapshotsTable
+        SNS_TOPIC_ARN: !Ref AlertsTopic
+        TRAIN_PROVIDER: mock
+        MOCK_SCENARIO: worsening
+        OPEN_METEO_BASE_URL: https://api.open-meteo.com/v1/forecast
+
+Parameters:
+  TrainApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional third-party train API key (unused while TRAIN_PROVIDER=mock)
+
+Resources:
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowHeaders:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      CodeUri: .
+      Handler: app.main.handler
+      Description: FogLine FastAPI via Mangum
+      Environment:
+        Variables:
+          TRAIN_API_KEY: !Ref TrainApiKey
+      Events:
+        ProxyRoutes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /{proxy+}
+            Method: ANY
+        RootRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /
+            Method: ANY
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SnapshotsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+
+  PollerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-poller"
+      CodeUri: .
+      Handler: poller.handler.handler
+      Description: Poll train status + visibility every 15 minutes
+      Environment:
+        Variables:
+          TRAIN_API_KEY: !Ref TrainApiKey
+      Events:
+        EveryFifteenMinutes:
+          Type: Schedule
+          Properties:
+            Schedule: rate(15 minutes)
+            Description: FogLine corridor poll
+            Enabled: true
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SnapshotsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+
+  TripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-trips"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: trip_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: trip_id
+          KeyType: HASH
+
+  SnapshotsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-snapshots"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: trip_id
+          AttributeType: S
+        - AttributeName: snapshot_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: trip_id
+          KeyType: HASH
+        - AttributeName: snapshot_id
+          KeyType: RANGE
+
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${AWS::StackName}-alerts"
+      DisplayName: FogLine family alerts
+
+Outputs:
+  HttpApiUrl:
+    Description: FogLine HTTP API base URL
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/"
+  ApiFunctionArn:
+    Description: API Lambda ARN
+    Value: !GetAtt ApiFunction.Arn
+  PollerFunctionArn:
+    Description: Poller Lambda ARN
+    Value: !GetAtt PollerFunction.Arn
+  TripsTableName:
+    Value: !Ref TripsTable
+  SnapshotsTableName:
+    Value: !Ref SnapshotsTable
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic

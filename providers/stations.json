@@ -1,0 +1,22 @@
+{
+  "NDLS": {"name": "New Delhi", "lat": 28.6415, "lon": 77.2207},
+  "DLI": {"name": "Delhi Junction", "lat": 28.6629, "lon": 77.2275},
+  "PNP": {"name": "Panipat Junction", "lat": 29.3919, "lon": 76.9635},
+  "UMB": {"name": "Ambala Cantt", "lat": 30.3780, "lon": 76.7767},
+  "LDH": {"name": "Ludhiana Junction", "lat": 30.9120, "lon": 75.8530},
+  "ASR": {"name": "Amritsar Junction", "lat": 31.6331, "lon": 74.8656},
+  "GZB": {"name": "Ghaziabad Junction", "lat": 28.6677, "lon": 77.4165},
+  "ALJN": {"name": "Aligarh Junction", "lat": 27.8985, "lon": 78.0747},
+  "TDL": {"name": "Tundla Junction", "lat": 27.2144, "lon": 78.2369},
+  "ETW": {"name": "Etawah Junction", "lat": 26.7855, "lon": 79.0219},
+  "CNB": {"name": "Kanpur Central", "lat": 26.4499, "lon": 80.3319},
+  "LKO": {"name": "Lucknow NR", "lat": 26.8393, "lon": 80.9231},
+  "RBL": {"name": "Rae Bareli Junction", "lat": 26.2309, "lon": 81.2331},
+  "ALD": {"name": "Prayagraj Junction", "lat": 25.4456, "lon": 81.8256},
+  "PRYJ": {"name": "Prayagraj Junction", "lat": 25.4456, "lon": 81.8256},
+  "DDU": {"name": "Pt. Deen Dayal Upadhyaya Jn", "lat": 25.2807, "lon": 83.1198},
+  "MGS": {"name": "Pt. Deen Dayal Upadhyaya Jn", "lat": 25.2807, "lon": 83.1198},
+  "BXR": {"name": "Buxar", "lat": 25.5610, "lon": 83.9800},
+  "ARA": {"name": "Ara Junction", "lat": 25.5560, "lon": 84.6630},
+  "PNBE": {"name": "Patna Junction", "lat": 25.6030, "lon": 85.1360}
+}

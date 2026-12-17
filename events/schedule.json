@@ -1,0 +1,11 @@
+{
+  "version": "0",
+  "id": "fogline-local-schedule",
+  "detail-type": "Scheduled Event",
+  "source": "aws.events",
+  "account": "123456789012",
+  "time": "2026-12-17T00:00:00Z",
+  "region": "ap-south-1",
+  "resources": ["arn:aws:events:ap-south-1:123456789012:rule/fogline-poller"],
+  "detail": {}
+}

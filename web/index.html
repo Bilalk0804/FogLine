@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FogLine</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <h1>FogLine</h1>
+      <p class="tagline">Fog-aware train ETAs for winter journeys home.</p>
+      <form id="trip-form">
+        <label>
+          Train number
+          <input name="train_number" value="12301" required />
+        </label>
+        <label>
+          Journey date
+          <input name="journey_date" type="date" required />
+        </label>
+        <label>
+          Boarding
+          <input name="boarding_station" value="NDLS" required />
+        </label>
+        <label>
+          Destination
+          <input name="destination_station" value="PNBE" required />
+        </label>
+        <label>
+          Family name
+          <input name="family_name" value="Amina" required />
+        </label>
+        <label>
+          Family email
+          <input name="family_email" type="email" value="family@example.com" />
+        </label>
+        <button type="submit">Register trip</button>
+      </form>
+      <pre id="out">Register a trip to see the API response.</pre>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>
