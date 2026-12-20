@@ -99,6 +99,62 @@ def test_fernet_round_trip():
     assert decrypt_text(token) == "family@example.com"
 
 
+def test_poll_now_requires_auth(client):
+    res = client.post("/poll")
+    assert res.status_code == 401
+
+
+def test_poll_now_writes_snapshot(client, auth_headers, monkeypatch):
+    monkeypatch.setenv("MOCK_SCENARIO", "worsening")
+    monkeypatch.setenv("USE_LOCAL_STORE", "1")
+    created = client.post(
+        "/trips",
+        json={
+            "train_number": "12301",
+            "journey_date": date.today().isoformat(),
+            "boarding_station": "NDLS",
+            "destination_station": "CNB",
+            "family_contact": {"name": "Amina", "email": "amina@example.com"},
+        },
+        headers=auth_headers,
+    )
+    trip_id = created.json()["trip_id"]
+
+    from providers.visibility import StationVisibility
+
+    def fake_route(self, boarding, destination):
+        return [
+            StationVisibility(
+                station_code="NDLS",
+                name="New Delhi",
+                latitude=28.64,
+                longitude=77.22,
+                visibility_m=400.0,
+                observed_at="2026-12-17T06:00",
+            ),
+            StationVisibility(
+                station_code="CNB",
+                name="Kanpur Central",
+                latitude=26.45,
+                longitude=80.33,
+                visibility_m=300.0,
+                observed_at="2026-12-17T06:00",
+            ),
+        ]
+
+    monkeypatch.setattr(
+        "providers.visibility.OpenMeteoVisibilityProvider.get_route_visibility",
+        fake_route,
+    )
+
+    poll = client.post("/poll", headers=auth_headers)
+    assert poll.status_code == 200, poll.text
+    assert poll.json()["processed"] == 1
+
+    fetched = client.get(f"/trips/{trip_id}", headers=auth_headers).json()
+    assert fetched["latest_status"] is not None
+
+
 def test_dev_poll_writes_snapshot(client, auth_headers, monkeypatch):
     monkeypatch.setenv("MOCK_SCENARIO", "worsening")
     monkeypatch.setenv("USE_LOCAL_STORE", "1")

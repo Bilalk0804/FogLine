@@ -42,12 +42,18 @@ def _should_notify(last_notified_eta: int | None, new_eta: int) -> bool:
     return abs(new_eta - last_notified_eta) >= NOTIFY_SHIFT_MIN
 
 
-def process_active_trips() -> dict[str, Any]:
+def process_active_trips(*, owner_id: str | None = None) -> dict[str, Any]:
+    """
+    Poll active trips. When owner_id is set (on-demand UI poll), only that
+    user's trips are processed so demos stay fast.
+    """
     repo = get_repository()
     train_provider = get_train_status_provider()
     visibility_provider = get_visibility_provider()
 
     trips = repo.list_active_trips()
+    if owner_id is not None:
+        trips = [t for t in trips if t.owner_id == owner_id]
     results: list[dict[str, Any]] = []
 
     for trip in trips:

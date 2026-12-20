@@ -97,6 +97,14 @@ def get_trip(
     return TripWithStatus(trip=trip, latest_status=latest)
 
 
+@app.post("/poll")
+def poll_now(user: Annotated[AuthUser, Depends(get_current_user)]) -> dict:
+    """On-demand poll for the signed-in user's active trips (demo-friendly)."""
+    from poller.handler import process_active_trips
+
+    return process_active_trips(owner_id=user.user_id)
+
+
 @app.post("/dev/poll")
 def dev_poll() -> dict:
     """

@@ -235,13 +235,33 @@ form.addEventListener("submit", async (event) => {
 
 document.getElementById("poll-now").addEventListener("click", async () => {
   const tripId = localStorage.getItem(STORAGE_KEY);
-  if (!tripId) return;
+  if (!tripId || !getToken()) return;
+  const btn = document.getElementById("poll-now");
+  btn.disabled = true;
+  btn.textContent = "Polling…";
   try {
-    await fetch(`${API_BASE}/dev/poll`, { method: "POST" });
+    const res = await fetch(`${API_BASE}/poll`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    if (res.status === 401) {
+      clearSession();
+      showLoggedOut();
+      return;
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      alert(typeof body.detail === "string" ? body.detail : `Poll failed (${res.status})`);
+      return;
+    }
+    await refreshTrip(tripId);
   } catch (err) {
     console.warn(err);
+    alert(`Poll failed: ${err.message}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Run poll now";
   }
-  await refreshTrip(tripId);
 });
 
 if (getToken()) {
