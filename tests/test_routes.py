@@ -1,5 +1,7 @@
 from datetime import date
 
+from app.security import decrypt_text, encrypt_text
+
 
 def test_health(client):
     res = client.get("/health")
@@ -7,9 +9,24 @@ def test_health(client):
     body = res.json()
     assert body["status"] == "ok"
     assert body["service"] == "fogline"
+    assert body["auth"] == "jwt"
 
 
-def test_create_and_get_trip(client):
+def test_trips_require_auth(client):
+    res = client.post(
+        "/trips",
+        json={
+            "train_number": "12301",
+            "journey_date": date.today().isoformat(),
+            "boarding_station": "NDLS",
+            "destination_station": "PNBE",
+            "family_contact": {"name": "Amina", "email": "amina@example.com"},
+        },
+    )
+    assert res.status_code == 401
+
+
+def test_create_and_get_trip(client, auth_headers):
     payload = {
         "train_number": "12301",
         "journey_date": date.today().isoformat(),
@@ -20,21 +37,23 @@ def test_create_and_get_trip(client):
             "email": "amina@example.com",
         },
     }
-    created = client.post("/trips", json=payload)
+    created = client.post("/trips", json=payload, headers=auth_headers)
     assert created.status_code == 201, created.text
     trip = created.json()
     assert trip["boarding_station"] == "NDLS"
     assert trip["status"] == "active"
+    assert trip["owner_id"]
     trip_id = trip["trip_id"]
 
-    fetched = client.get(f"/trips/{trip_id}")
+    fetched = client.get(f"/trips/{trip_id}", headers=auth_headers)
     assert fetched.status_code == 200
     body = fetched.json()
     assert body["trip"]["trip_id"] == trip_id
+    assert body["trip"]["family_contact"]["email"] == "amina@example.com"
     assert body["latest_status"] is None
 
 
-def test_create_trip_unknown_station(client):
+def test_create_trip_unknown_station(client, auth_headers):
     payload = {
         "train_number": "12301",
         "journey_date": date.today().isoformat(),
@@ -42,16 +61,45 @@ def test_create_trip_unknown_station(client):
         "destination_station": "PNBE",
         "family_contact": {"name": "Amina", "phone": "+910000000000"},
     }
-    res = client.post("/trips", json=payload)
+    res = client.post("/trips", json=payload, headers=auth_headers)
     assert res.status_code == 400
 
 
-def test_get_missing_trip(client):
-    res = client.get("/trips/does-not-exist")
+def test_get_missing_trip(client, auth_headers):
+    res = client.get("/trips/does-not-exist", headers=auth_headers)
     assert res.status_code == 404
 
 
-def test_dev_poll_writes_snapshot(client, monkeypatch):
+def test_forbidden_other_user_trip(client, auth_headers):
+    created = client.post(
+        "/trips",
+        json={
+            "train_number": "12301",
+            "journey_date": date.today().isoformat(),
+            "boarding_station": "NDLS",
+            "destination_station": "PNBE",
+            "family_contact": {"name": "Amina", "email": "amina@example.com"},
+        },
+        headers=auth_headers,
+    )
+    trip_id = created.json()["trip_id"]
+
+    other = client.post(
+        "/auth/register",
+        json={"email": "other@example.com", "password": "password123"},
+    )
+    other_headers = {"Authorization": f"Bearer {other.json()['access_token']}"}
+    res = client.get(f"/trips/{trip_id}", headers=other_headers)
+    assert res.status_code == 403
+
+
+def test_fernet_round_trip():
+    token = encrypt_text("family@example.com")
+    assert token != "family@example.com"
+    assert decrypt_text(token) == "family@example.com"
+
+
+def test_dev_poll_writes_snapshot(client, auth_headers, monkeypatch):
     monkeypatch.setenv("MOCK_SCENARIO", "worsening")
     monkeypatch.setenv("USE_LOCAL_STORE", "1")
     created = client.post(
@@ -63,10 +111,10 @@ def test_dev_poll_writes_snapshot(client, monkeypatch):
             "destination_station": "CNB",
             "family_contact": {"name": "Amina", "email": "amina@example.com"},
         },
+        headers=auth_headers,
     )
     trip_id = created.json()["trip_id"]
 
-    # Mock Open-Meteo so the poll does not hit the network
     from providers.visibility import StationVisibility
 
     def fake_route(self, boarding, destination):
@@ -104,9 +152,8 @@ def test_dev_poll_writes_snapshot(client, monkeypatch):
     d2 = poll2.json()["results"][0]["train_delay_min"]
     assert d2 > d1
 
-    fetched = client.get(f"/trips/{trip_id}").json()
+    fetched = client.get(f"/trips/{trip_id}", headers=auth_headers).json()
     latest = fetched["latest_status"]
     assert latest is not None
     assert latest["visibility_by_station"]
     assert "estimated_delay_min" in latest
-

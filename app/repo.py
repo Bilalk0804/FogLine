@@ -11,7 +11,8 @@ from typing import Any, Protocol
 import boto3
 from boto3.dynamodb.conditions import Key
 
-from app.models import StatusSnapshot, Trip, TripCreate
+from app.models import FamilyContact, StatusSnapshot, Trip, TripCreate
+from app.security import decrypt_text, encrypt_text
 
 
 def _utcnow() -> datetime:
@@ -33,8 +34,38 @@ def _dynamo_safe(value: Any) -> Any:
     return value
 
 
+def _encrypt_family(contact: FamilyContact | dict[str, Any]) -> dict[str, Any]:
+    data = contact.model_dump() if isinstance(contact, FamilyContact) else dict(contact)
+    email = data.get("email")
+    phone = data.get("phone")
+    if email is not None:
+        data["email"] = encrypt_text(str(email))
+    if phone is not None:
+        data["phone"] = encrypt_text(str(phone))
+    return data
+
+
+def _decrypt_family(data: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not data:
+        return data
+    out = dict(data)
+    if out.get("email") is not None:
+        out["email"] = decrypt_text(str(out["email"]))
+    if out.get("phone") is not None:
+        out["phone"] = decrypt_text(str(out["phone"]))
+    return out
+
+
+def _trip_from_item(item: dict[str, Any]) -> Trip:
+    data = dict(item)
+    data.setdefault("owner_id", "legacy")
+    if "family_contact" in data:
+        data["family_contact"] = _decrypt_family(data["family_contact"])
+    return Trip.model_validate(data)
+
+
 class TripRepository(Protocol):
-    def create_trip(self, payload: TripCreate) -> Trip: ...
+    def create_trip(self, payload: TripCreate, *, owner_id: str) -> Trip: ...
 
     def get_trip(self, trip_id: str) -> Trip | None: ...
 
@@ -58,10 +89,11 @@ class InMemoryTripRepository:
         self.trips: dict[str, Trip] = {}
         self.snapshots: dict[str, list[StatusSnapshot]] = {}
 
-    def create_trip(self, payload: TripCreate) -> Trip:
+    def create_trip(self, payload: TripCreate, *, owner_id: str) -> Trip:
         now = _utcnow()
         trip = Trip(
             trip_id=str(uuid.uuid4()),
+            owner_id=owner_id,
             created_at=now,
             updated_at=now,
             status="active",
@@ -116,23 +148,25 @@ class DynamoTripRepository:
         self.trips_table = dynamodb.Table(os.environ["TRIPS_TABLE"])
         self.snapshots_table = dynamodb.Table(os.environ["SNAPSHOTS_TABLE"])
 
-    def create_trip(self, payload: TripCreate) -> Trip:
+    def create_trip(self, payload: TripCreate, *, owner_id: str) -> Trip:
         now = _utcnow()
         trip = Trip(
             trip_id=str(uuid.uuid4()),
+            owner_id=owner_id,
             created_at=now,
             updated_at=now,
             status="active",
             **payload.model_dump(),
         )
-        item = _dynamo_safe(trip.model_dump(mode="json"))
-        self.trips_table.put_item(Item=item)
+        item = trip.model_dump(mode="json")
+        item["family_contact"] = _encrypt_family(trip.family_contact)
+        self.trips_table.put_item(Item=_dynamo_safe(item))
         return trip
 
     def get_trip(self, trip_id: str) -> Trip | None:
         resp = self.trips_table.get_item(Key={"trip_id": trip_id})
         item = resp.get("Item")
-        return Trip.model_validate(item) if item else None
+        return _trip_from_item(item) if item else None
 
     def update_trip(self, trip_id: str, **fields: Any) -> Trip | None:
         trip = self.get_trip(trip_id)
@@ -142,7 +176,9 @@ class DynamoTripRepository:
         data.update(fields)
         data["updated_at"] = _utcnow().isoformat()
         updated = Trip.model_validate(data)
-        self.trips_table.put_item(Item=_dynamo_safe(updated.model_dump(mode="json")))
+        item = updated.model_dump(mode="json")
+        item["family_contact"] = _encrypt_family(updated.family_contact)
+        self.trips_table.put_item(Item=_dynamo_safe(item))
         return updated
 
     def list_active_trips(self) -> list[Trip]:
@@ -151,7 +187,7 @@ class DynamoTripRepository:
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={":active": "active"},
         )
-        return [Trip.model_validate(i) for i in resp.get("Items", [])]
+        return [_trip_from_item(i) for i in resp.get("Items", [])]
 
     def save_snapshot(self, snapshot: StatusSnapshot) -> StatusSnapshot:
         item = _dynamo_safe(snapshot.model_dump(mode="json"))

@@ -11,9 +11,41 @@
       <header>
         <h1>FogLine</h1>
         <p class="tagline">Fog-aware train ETAs for winter journeys home.</p>
+        <p id="auth-status" class="muted hidden"></p>
+        <button type="button" id="logout-btn" class="secondary hidden">Sign out</button>
       </header>
 
-      <section class="panel" id="form-panel">
+      <section class="panel" id="auth-panel">
+        <h2>Sign in</h2>
+        <div class="auth-tabs">
+          <button type="button" id="tab-login" class="secondary active">Login</button>
+          <button type="button" id="tab-register" class="secondary">Register</button>
+        </div>
+        <form id="auth-form">
+          <label>
+            Email
+            <input name="email" type="email" required autocomplete="username" />
+          </label>
+          <label>
+            Password
+            <input
+              name="password"
+              type="password"
+              required
+              minlength="8"
+              autocomplete="current-password"
+            />
+          </label>
+          <button type="submit" id="auth-submit">Login</button>
+        </form>
+        <p id="auth-error" class="hint"></p>
+        <p class="hint">
+          JWT-authenticated API over HTTPS. Family contact emails are Fernet-encrypted at rest
+          in DynamoDB.
+        </p>
+      </section>
+
+      <section class="panel hidden" id="form-panel">
         <h2>Register trip</h2>
         <form id="trip-form">
           <label>

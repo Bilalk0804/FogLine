@@ -11,6 +11,7 @@ from providers.visibility import StationVisibility
 def _trip(**kwargs):
     base = dict(
         trip_id="t1",
+        owner_id="user-1",
         train_number="12301",
         journey_date=date(2026, 12, 20),
         boarding_station="NDLS",
@@ -62,7 +63,7 @@ def test_rule_based_no_spam_under_30():
     assert decision.should_notify is False
 
 
-def test_poller_uses_mocked_agent(client, monkeypatch):
+def test_poller_uses_mocked_agent(client, auth_headers, monkeypatch):
     monkeypatch.setenv("USE_LOCAL_STORE", "1")
     monkeypatch.setenv("MOCK_SCENARIO", "worsening")
     monkeypatch.setenv("FOGLINE_DISABLE_BEDROCK", "1")
@@ -77,6 +78,7 @@ def test_poller_uses_mocked_agent(client, monkeypatch):
             "destination_station": "CNB",
             "family_contact": {"name": "Amina", "email": "amina@example.com"},
         },
+        headers=auth_headers,
     )
     assert created.status_code == 201
     trip_id = created.json()["trip_id"]
@@ -132,7 +134,7 @@ def test_poller_uses_mocked_agent(client, monkeypatch):
     assert mock_run.called
     assert published
 
-    fetched = client.get(f"/trips/{trip_id}").json()
+    fetched = client.get(f"/trips/{trip_id}", headers=auth_headers).json()
     assert fetched["trip"]["last_notified_eta"] == 55
     assert fetched["trip"]["leave_for_station_at"] == "2026-12-20T08:10:00+05:30"
     assert "55" in (fetched["trip"]["last_message_to_family"] or "")

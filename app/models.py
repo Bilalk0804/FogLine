@@ -46,6 +46,7 @@ class TripCreate(BaseModel):
 
 class Trip(TripCreate):
     trip_id: str
+    owner_id: str = "legacy"  # pre-auth rows may omit this
     status: Literal["active", "completed", "cancelled"] = "active"
     created_at: datetime
     updated_at: datetime

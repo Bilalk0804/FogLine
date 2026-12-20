@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: FogLine — fog-aware train ETA assistant (Stage 2)
+Description: FogLine — fog-aware train ETA assistant (JWT + Fernet)
 
 Globals:
   Function:
@@ -14,11 +14,14 @@ Globals:
         USE_LOCAL_STORE: "0"
         TRIPS_TABLE: !Ref TripsTable
         SNAPSHOTS_TABLE: !Ref SnapshotsTable
+        USERS_TABLE: !Ref UsersTable
         SNS_TOPIC_ARN: !Ref AlertsTopic
         TRAIN_PROVIDER: mock
         MOCK_SCENARIO: worsening
         OPEN_METEO_BASE_URL: https://api.open-meteo.com/v1/forecast
         BEDROCK_MODEL_ID: !Ref BedrockModelId
+        JWT_SECRET: !Ref JwtSecret
+        FERNET_KEY: !Ref FernetKey
 
 Parameters:
   TrainApiKey:
@@ -30,6 +33,14 @@ Parameters:
     Type: String
     Default: apac.amazon.nova-lite-v1:0
     Description: Bedrock model id (APAC inference profile for Nova Lite in ap-south-1)
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    Description: HS256 secret for FogLine JWTs (never commit)
+  FernetKey:
+    Type: String
+    NoEcho: true
+    Description: Fernet key for encrypting family contact fields at rest (never commit)
 
 Resources:
   HttpApi:
@@ -76,6 +87,8 @@ Resources:
             TableName: !Ref TripsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref SnapshotsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
         - Statement:
             - Effect: Allow
               Action:
@@ -163,16 +176,97 @@ Resources:
         - AttributeName: snapshot_id
           KeyType: RANGE
 
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-users"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: email
+          KeyType: HASH
+
   AlertsTopic:
     Type: AWS::SNS::Topic
     Properties:
       TopicName: !Sub "${AWS::StackName}-alerts"
       DisplayName: FogLine family alerts
 
+  # Static demo UI (HTTPS via CloudFront)
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${AWS::StackName}-web-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Statement:
+          - Sid: AllowCloudFrontRead
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${WebBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}"
+
+  WebOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${AWS::StackName}-web-oac"
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  WebDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2
+        Origins:
+          - Id: WebS3Origin
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+            OriginAccessControlId: !GetAtt WebOriginAccessControl.Id
+        DefaultCacheBehavior:
+          TargetOriginId: WebS3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        PriceClass: PriceClass_100
+
 Outputs:
   HttpApiUrl:
     Description: FogLine HTTP API base URL (includes prod stage)
     Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  WebUrl:
+    Description: Public HTTPS URL for the FogLine demo UI
+    Value: !Sub "https://${WebDistribution.DomainName}"
+  WebBucketName:
+    Description: S3 bucket for static web assets
+    Value: !Ref WebBucket
   ApiFunctionArn:
     Description: API Lambda ARN
     Value: !GetAtt ApiFunction.Arn
@@ -183,6 +277,8 @@ Outputs:
     Value: !Ref TripsTable
   SnapshotsTableName:
     Value: !Ref SnapshotsTable
+  UsersTableName:
+    Value: !Ref UsersTable
   AlertsTopicArn:
     Value: !Ref AlertsTopic
   BedrockModelId:
