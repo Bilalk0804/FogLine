@@ -1,6 +1,7 @@
 # Agent (Stage 2)
 
 Strands Agents SDK + Amazon Bedrock (`BEDROCK_MODEL_ID`, region `ap-south-1`).
+Default model id is the APAC inference profile `apac.amazon.nova-lite-v1:0` (Nova Lite requires an inference profile in this region).
 
 ## Tools
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Protocol
 
 import boto3
@@ -19,6 +20,17 @@ def _utcnow() -> datetime:
 
 def _use_local_store() -> bool:
     return os.getenv("USE_LOCAL_STORE", "1").strip() in {"1", "true", "True", "yes"}
+
+
+def _dynamo_safe(value: Any) -> Any:
+    """Convert floats to Decimal so boto3 DynamoDB put_item accepts the item."""
+    if isinstance(value, float):
+        return Decimal(str(value))
+    if isinstance(value, dict):
+        return {k: _dynamo_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_dynamo_safe(v) for v in value]
+    return value
 
 
 class TripRepository(Protocol):
@@ -113,7 +125,7 @@ class DynamoTripRepository:
             status="active",
             **payload.model_dump(),
         )
-        item = trip.model_dump(mode="json")
+        item = _dynamo_safe(trip.model_dump(mode="json"))
         self.trips_table.put_item(Item=item)
         return trip
 
@@ -130,7 +142,7 @@ class DynamoTripRepository:
         data.update(fields)
         data["updated_at"] = _utcnow().isoformat()
         updated = Trip.model_validate(data)
-        self.trips_table.put_item(Item=updated.model_dump(mode="json"))
+        self.trips_table.put_item(Item=_dynamo_safe(updated.model_dump(mode="json")))
         return updated
 
     def list_active_trips(self) -> list[Trip]:
@@ -142,7 +154,7 @@ class DynamoTripRepository:
         return [Trip.model_validate(i) for i in resp.get("Items", [])]
 
     def save_snapshot(self, snapshot: StatusSnapshot) -> StatusSnapshot:
-        item = snapshot.model_dump(mode="json")
+        item = _dynamo_safe(snapshot.model_dump(mode="json"))
         self.snapshots_table.put_item(Item=item)
         self.update_trip(snapshot.trip_id)
         return snapshot

@@ -12,7 +12,6 @@ Globals:
     Environment:
       Variables:
         USE_LOCAL_STORE: "0"
-        AWS_REGION: !Ref AWS::Region
         TRIPS_TABLE: !Ref TripsTable
         SNAPSHOTS_TABLE: !Ref SnapshotsTable
         SNS_TOPIC_ARN: !Ref AlertsTopic
@@ -29,8 +28,8 @@ Parameters:
     Description: Optional third-party train API key (unused while TRAIN_PROVIDER=mock)
   BedrockModelId:
     Type: String
-    Default: amazon.nova-lite-v1:0
-    Description: Bedrock foundation model id in ap-south-1 (Nova Lite available)
+    Default: apac.amazon.nova-lite-v1:0
+    Description: Bedrock model id (APAC inference profile for Nova Lite in ap-south-1)
 
 Resources:
   HttpApi:
@@ -49,6 +48,8 @@ Resources:
 
   ApiFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: python3.12
     Properties:
       FunctionName: !Sub "${AWS::StackName}-api"
       CodeUri: .
@@ -88,10 +89,14 @@ Resources:
                 - bedrock:InvokeModel
                 - bedrock:InvokeModelWithResponseStream
               Resource:
-                - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}"
+                - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}"
+                - !Sub "arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0"
+                - !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"
 
   PollerFunction:
     Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: python3.12
     Properties:
       FunctionName: !Sub "${AWS::StackName}-poller"
       CodeUri: .
@@ -126,7 +131,9 @@ Resources:
                 - bedrock:InvokeModel
                 - bedrock:InvokeModelWithResponseStream
               Resource:
-                - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/${BedrockModelId}"
+                - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${BedrockModelId}"
+                - !Sub "arn:aws:bedrock:*::foundation-model/amazon.nova-lite-v1:0"
+                - !Sub "arn:aws:bedrock:*:${AWS::AccountId}:inference-profile/*"
 
   TripsTable:
     Type: AWS::DynamoDB::Table
@@ -164,8 +171,8 @@ Resources:
 
 Outputs:
   HttpApiUrl:
-    Description: FogLine HTTP API base URL
-    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/"
+    Description: FogLine HTTP API base URL (includes prod stage)
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
   ApiFunctionArn:
     Description: API Lambda ARN
     Value: !GetAtt ApiFunction.Arn

@@ -41,3 +41,4 @@ Thumbs.db
 # Local / temp
 *.log
 .dynamodb-local/
+.vscode

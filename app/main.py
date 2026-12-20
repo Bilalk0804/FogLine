@@ -100,4 +100,5 @@ def dev_poll() -> dict:
     return process_active_trips()
 
 
-handler = Mangum(app)
+# HTTP API stage is "prod" — strip that prefix so FastAPI routes match.
+handler = Mangum(app, api_gateway_base_path="/prod")
